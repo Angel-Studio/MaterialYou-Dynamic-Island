@@ -26,6 +26,7 @@ import fr.angel.dynamicisland.R
 import fr.angel.dynamicisland.island.Island
 import fr.angel.dynamicisland.island.IslandState
 import fr.angel.dynamicisland.island.IslandViewState
+import fr.angel.dynamicisland.island.IslandSettings
 import fr.angel.dynamicisland.model.*
 import fr.angel.dynamicisland.plugins.BasePlugin
 import fr.angel.dynamicisland.plugins.ExportedPlugins
@@ -39,11 +40,11 @@ import kotlinx.coroutines.launch
 class IslandOverlayService : AccessibilityService(), PluginHost {
 
 	private val params = WindowManager.LayoutParams(
-		MATCH_PARENT,
 		WRAP_CONTENT,
-		TYPE_ACCESSIBILITY_OVERLAY,
-		FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS or FLAG_NOT_TOUCH_MODAL or FLAG_NOT_FOCUSABLE,
-		PixelFormat.TRANSLUCENT
+		WRAP_CONTENT,
+		TYPE_APPLICATION_OVERLAY,
+		FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS or FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCH_MODAL,
+		PixelFormat.TRANSPARENT
 	).apply {
 		gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
 	}
@@ -110,6 +111,13 @@ class IslandOverlayService : AccessibilityService(), PluginHost {
 		init()
 
 		val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+		try {
+			// Apply user offset (positionY is in dp). Use absolute offset so island can reach very top.
+			val userOffsetPx = (IslandSettings.instance.positionY * resources.displayMetrics.density).toInt()
+			params.y = userOffsetPx
+		} catch (e: Exception) {
+			Log.w("OverlayService", "Failed to compute user offset: ${e.message}")
+		}
 		showOverlay(windowManager, params)
 	}
 
@@ -146,13 +154,20 @@ class IslandOverlayService : AccessibilityService(), PluginHost {
 			)
 		}
 
-		// TODO: Find a way to detect when a click is performed outside of the overlay (to close it)
-		/*composeView.setOnTouchListener { view: View?, event: MotionEvent ->
-			if (event.action == MotionEvent.ACTION_DOWN) {
-				Log.d("OverlayService", "Touch event")
+		// Handle clicks outside the overlay to close/shrink it
+		composeView.setOnTouchListener { view: View?, event: MotionEvent ->
+			if (event.action == MotionEvent.ACTION_OUTSIDE) {
+				// Click is outside the overlay bounds, shrink/close the island
+				if (islandState is IslandViewState.Expanded) {
+					shrink()
+				} else if (islandState is IslandViewState.Opened) {
+					// Dismiss the active plugin
+					pluginManager.requestDismiss(pluginManager.activePlugins.firstOrNull() ?: return@setOnTouchListener false)
+				}
+				Log.d("OverlayService", "Click outside overlay detected")
 			}
 			false
-		}*/
+		}
 
 		// Trick The ComposeView into thinking we are tracking lifecycle
 		/*val viewModelStore = ViewModelStore()
